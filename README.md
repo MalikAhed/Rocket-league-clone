@@ -30,6 +30,8 @@ The [Playground Fennec asset notice](web/licenses/Playground-Fennec-attribution.
 
 Open **Settings** in the top-right corner during the menu or a match. Quality, render scale, scheduling, FPS limit, and the FPS overlay save on this device. **Maximum FPS**, **Balanced**, and **Best detail** apply presets. Set FPS cap to **0** with **Uncapped** scheduling to remove the application limit; the browser, GPU and display still determine achieved performance. Matches pause while the settings dialog is open.
 
+Beckwith Park loads assets and physics concurrently and uses a precomputed reflection cubemap. The Low preset uses the map’s baked lighting and disables the dynamic shadow map.
+
 ## Lightweight package
 
 - One compact texture set: most textures are capped at 256 pixels, with selected pitch, net, and flag textures up to 512. Lookup tables retain their dimensions. WebP encoding preserves transparent RGB used by shader masks.

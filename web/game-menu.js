@@ -15,10 +15,12 @@ export function createGameMenu() {
   const mapOnly = new URLSearchParams(location.search).has('mapOnly');
   let play = null, panel = 'home', team = 'blue', bot = 'nexto', mode = 'freeplay', busy = false, ready = false;
   let lastPad = [], navTime = 0, lastText = '';
+  let loadingMessage = 'Loading arena…', loadingError = false, queuedMode = null;
   const isAerial = () => mode === 'aerial-practice' || mode === 'aerial-rhythm';
   const buttons = () => [...menu.querySelector(`[data-panel="${panel}"]`).querySelectorAll('button,input,select')].filter(b => !b.disabled);
   function say(text = '', error = false) { message.textContent = text; message.dataset.error = String(error); }
   function show(name, focus = true) {
+    if (panel !== name) queuedMode = null;
     panel = name; menu.hidden = false; document.body.dataset.menuOpen = 'true';
     for (const node of menu.querySelectorAll('[data-panel]')) node.hidden = node.dataset.panel !== name;
     if (name === 'garage') fillPaint();
@@ -48,7 +50,11 @@ export function createGameMenu() {
   function setBusy(value) { busy = value; menu.setAttribute('aria-busy',String(value)); for (const b of menu.querySelectorAll('button,input,select')) b.disabled = value; }
   async function start(nextMode = mode) {
     if (busy) return;
-    if (!ready || !play) { say('The arena is still loading. Play will be ready shortly.'); return; }
+    if (!ready || !play) {
+      if (!loadingError) queuedMode = nextMode;
+      say(loadingMessage,loadingError);
+      return;
+    }
     mode = nextMode; setBusy(true); say(mode === 'offline' ? `Loading ${bot === 'seer' ? 'Seer v0' : bot.toUpperCase()}…` : isAerial() ? 'Loading aerial trainer…' : 'Starting Free Play…');
     try {
       play.setPaint?.(paints.blue);
@@ -73,7 +79,7 @@ export function createGameMenu() {
   menu.addEventListener('click',e => {
     const b = e.target.closest('button'); if (!b || busy) return;
     if (b.dataset.action === 'leave-aerial') { leave('aerial'); return; }
-    if (b.dataset.menu) { say(ready ? '' : 'Loading arena…'); if (b.dataset.menu === 'quit') { play?.leave?.(); gameHUD(false); } show(b.dataset.menu); }
+    if (b.dataset.menu) { say(ready ? '' : loadingMessage,loadingError); if (b.dataset.menu === 'quit') { play?.leave?.(); gameHUD(false); } show(b.dataset.menu); }
     if (b.dataset.start) start(b.dataset.start);
     if (b.dataset.bot) { bot = b.dataset.bot; for (const n of menu.querySelectorAll('[data-bot]')) n.setAttribute('aria-pressed',String(n === b)); }
     if (b.dataset.paintTeam) { team = b.dataset.paintTeam; fillPaint(); }
@@ -93,7 +99,7 @@ export function createGameMenu() {
   if (mapOnly) {
     menu.hidden = true;
     document.body.dataset.menuOpen = 'false';
-    return { bind() {}, ready() {}, error(error) { console.error(error); }, update() {} };
+    return { bind() {}, ready() {}, progress() {}, error() {}, update() {} };
   }
   show('home',false);
   return {
@@ -113,8 +119,15 @@ export function createGameMenu() {
       play.preview?.(panel === 'garage');
       play.setPaint?.(paints[panel === 'garage' ? team : 'blue']);
     },
-    ready() { ready = true; say(); },
-    error(error) { say(error.message ?? String(error),true); },
+    ready() {
+      const requestedMode = queuedMode;
+      queuedMode = null;
+      ready = true;
+      say();
+      if (requestedMode) start(requestedMode);
+    },
+    progress(text) { if (!ready && !loadingError) { loadingMessage = text; say(text); } },
+    error(error) { loadingMessage = error.message ?? String(error); loadingError = true; queuedMode = null; say(loadingMessage,true); },
     update() {
       const pad = !new URLSearchParams(location.search).has('keyboardOnly') && document.hasFocus() ? [...(navigator.getGamepads?.() ?? [])].find(p => p?.connected) : null;
       const pressed = pad ? pad.buttons.map(b => b.pressed) : [];

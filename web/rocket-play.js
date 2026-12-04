@@ -25,7 +25,10 @@ import {setGameplayPostEffects} from './gameplay-postfx.js';
 export async function createPlay(scene,camera,canvas){
  const sim=new PhysicsSimulation(resolvePhysicsSelection('?physics=experimental&hitbox=octane','fennec'));
  const loader=geometryLoader();
- const [originalCar,ballAsset,ballMaterial,,cameraBoundary]=await Promise.all([loadOriginalFennec(),loader.loadAsync('./assets/original/ball/Ball_DefaultBall00.gltf'),createRecoveredVehicle('Ball'),sim.init(),loadCameraBoundary()]);
+ const [originalCar,ballAsset,ballMaterial,,cameraBoundary,boostEffect,goalEffect]=await Promise.all([
+  loadOriginalFennec(),loader.loadAsync('./assets/original/ball/Ball_DefaultBall00.gltf'),createRecoveredVehicle('Ball'),
+  sim.init(),loadCameraBoundary(),createOriginalBoost(),createGoalExplosion(scene),
+ ]);
  sim.dodgeDeadzone=bindings.dodgeDeadzone;sim.configureCars('fennec',false,0);sim.setUnlimitedBoost(true);
  const unlimited=document.querySelector('#unlimited-boost');unlimited.checked=true;
  unlimited.addEventListener('change',()=>sim.setUnlimitedBoost(unlimited.checked));
@@ -43,9 +46,9 @@ export async function createPlay(scene,camera,canvas){
  pads.name='Instanced boost pickup indicators';pads.frustumCulled=false;root.add(pads);
  const shadowMaterial=new THREE.MeshBasicMaterial({color:0x101811,transparent:true,opacity:.25,depthWrite:false});
  const shadows=[75,95].map(r=>{const s=new THREE.Mesh(new THREE.CircleGeometry(r,24),shadowMaterial);s.rotation.x=-Math.PI/2;root.add(s);return s;});
- const boostEffect=await createOriginalBoost();car.add(boostEffect.object);
- const [vehicleEffects,goalEffect]=await Promise.all([createVehicleEffects(scene,car,camera,sim.carConfigs[0]),createGoalExplosion(scene)]);
- const goalPhysics=await createGoalPhysics(sim),goalPosition=new THREE.Vector3();
+ car.add(boostEffect.object);
+ const [vehicleEffects,goalPhysics]=await Promise.all([createVehicleEffects(scene,car,camera,sim.carConfigs[0]),createGoalPhysics(sim)]);
+ const goalPosition=new THREE.Vector3();
  const settings=setupCameraSettings(()=>{sim.resetView();});
  const clock=new PhysicsClock(sim,{ballOffset:4});
  let keyboard;const hud=document.querySelector('#play-hud');

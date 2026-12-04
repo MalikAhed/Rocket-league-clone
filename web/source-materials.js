@@ -6,31 +6,49 @@ import {createRecoveredNet} from './recovered-net.js';
 import {createRecoveredAtmosphere} from './recovered-atmosphere.js';
 import {createRecoveredGlass} from './recovered-glass.js';
 import {createRecoveredDetail} from './recovered-details.js';
+import { componentLighting } from './component-lighting.js';
+import { loadBinaryAsset } from './binary-assets.js';
 let ready;
 export function sourceAssets(){return ready??=(async()=>{
- const [c,g,b]=await Promise.all([fetch('./assets/original/catalog.json').then(r=>r.json()),fetch('./assets/original/geometry.json').then(r=>r.json()),fetch('./assets/original/geometry.bin').then(r=>r.arrayBuffer())]);
+ const names=['catalog.json','geometry.json','native-net-attributes.json','native-atmosphere-geometry.json',
+  'atmosphere.json','native-glass-attributes.json','hexglass-source.json','detail-source.json','team-detail-colors.json'];
+ const [b,lighting,...data]=await Promise.all([
+  loadBinaryAsset('./assets/original/geometry.bin'),componentLighting(),
+  ...names.map(async name=>{
+   const response=await fetch('./assets/original/'+name);
+   if(!response.ok)throw new Error(name+': HTTP '+response.status);
+   return response.json();
+  }),
+ ]);
+ const [c,g,nativeNet,atmosphereGeometry,atmosphereData,nativeGlass,glassSource,detailSource,detailTeams]=data;
+ const detailLighting=lighting.metadata;
  const textures=new Map(),materials=new Map(),cubes=new Map(),pendingTextures=[],loader=new TierTextureLoader();
- const [nativeNet,atmosphereGeometry,atmosphereData,nativeGlass,glassSource]=await Promise.all(['native-net-attributes.json','native-atmosphere-geometry.json','atmosphere.json','native-glass-attributes.json','hexglass-source.json'].map(name=>fetch('./assets/original/'+name).then(r=>r.json())));
- const [detailSource,detailTeams,detailLighting]=await Promise.all(['detail-source.json','team-detail-colors.json','component-lighting.json'].map(name=>fetch('./assets/original/'+name).then(r=>r.json())));
+ function trackTexture(){
+  let done,failed;
+  const pending=new Promise((resolve,reject)=>{done=resolve;failed=reject;});
+  pending.catch(()=>{});
+  pendingTextures.push(pending);
+  return [done,failed];
+ }
  function cube(path){
   if(cubes.has(path))return cubes.get(path);
   // Unreal Z-up cube faces mapped into this port's Y-up basis.
   const urls=[0,1,4,5,2,3].map(i=>c.textures[`${path}.CubemapFace${i}`]?.url);
   if(urls.some(x=>!x))return null;
-  let done,failed;pendingTextures.push(new Promise((resolve,reject)=>{done=resolve;failed=reject;}));
+  const [done,failed]=trackTexture();
   const t=new THREE.CubeTextureLoader().load(urls,done,undefined,failed);t.colorSpace=THREE.SRGBColorSpace;cubes.set(path,t);return t;
  }
  function textureURL(url,linear=false,variant=''){
   const key=url+'|'+linear+'|'+variant;
   if(textures.has(key))return textures.get(key);
-  let done,failed;pendingTextures.push(new Promise((resolve,reject)=>{done=resolve;failed=reject;}));
+  const [done,failed]=trackTexture();
   const t=loader.load(url,done,undefined,failed);t.userData.sourceURL=url;t.flipY=false;t.colorSpace=linear?THREE.NoColorSpace:THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=2;textures.set(key,t);return t;
  }
  function nativeCube(path){
   const key='native:'+path;if(cubes.has(key))return cubes.get(key);
   const urls=[0,1,2,3,4,5].map(i=>c.textures[`${path}.CubemapFace${i}`]?.url);
   if(urls.some(x=>!x))throw new Error(`Missing original cubemap face: ${path}`);
-  let done,failed;pendingTextures.push(new Promise((resolve,reject)=>{done=resolve;failed=reject;}));
+  const [done,failed]=trackTexture();
   // Shader directions stay in the native coordinate system. Preserve FacePosX,
   // FaceNegX, FacePosY, FaceNegY, FacePosZ, FaceNegZ and source image UVs.
   const t=new THREE.CubeTextureLoader().load(urls,done,undefined,failed);

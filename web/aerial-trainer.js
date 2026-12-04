@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { loadBinaryAsset } from './binary-assets.js';
 import { deadzone } from './controller.js';
 import { setupAerialSettings } from './aerial-settings.js';
 import { createBackingTrack, createChart, grades, timingWindow } from './aerial-rhythm.js';
@@ -12,9 +13,24 @@ const axisUp = new THREE.Vector3(0, 1, 0);
 const clamp = THREE.MathUtils.clamp;
 
 export async function createAerialTrainer(scene, camera, canvas, onEnd) {
-  const { scene: model } = await new GLTFLoader().loadAsync(
-    new URL('./assets/aerial/fennec/scene.gltf', import.meta.url).href,
-  );
+  const gltfURL = new URL('./assets/aerial/fennec/scene.gltf', import.meta.url);
+  const bufferURL = new URL('scene.bin', gltfURL).href;
+  const [gltf, buffer] = await Promise.all([
+    fetch(gltfURL).then(response => {
+      if (!response.ok) throw new Error(`Playground Fennec: HTTP ${response.status}`);
+      return response.text();
+    }),
+    loadBinaryAsset(bufferURL),
+  ]);
+  const bufferObjectURL = URL.createObjectURL(new Blob([buffer]));
+  let model;
+  try {
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier(url => url === bufferURL ? bufferObjectURL : url);
+    ({ scene: model } = await new GLTFLoader(manager).parseAsync(gltf, new URL('.', gltfURL).href));
+  } finally {
+    URL.revokeObjectURL(bufferObjectURL);
+  }
   const modelFrame = new THREE.Group();
   modelFrame.add(model);
   modelFrame.rotation.y = Math.PI / 2;

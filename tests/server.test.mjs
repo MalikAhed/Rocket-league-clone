@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
-import {gunzipSync} from 'node:zlib';
+import {gunzipSync,gzipSync} from 'node:zlib';
+import http from 'node:http';
 import {createHash} from 'node:crypto';
 import {createServer} from '../server.mjs';
+import {loadBinaryAsset} from '../web/binary-assets.js';
 import {packedIndex,readStoredAsset} from '../storage.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -38,4 +40,32 @@ test('every packaged route decodes to the shipped bytes, with correct WASM MIME 
   const plain=await fetch(base+'/assets/original/geometry.json',{headers:{'Accept-Encoding':'identity'}});
   assert.equal(plain.headers.get('content-encoding'),null);assert((await plain.json())!==null);
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
+
+
+test('binary loads support static gzip files, HTTP gzip, and a raw fallback',async()=>{
+ const original=Buffer.from('Beckwith geometry bytes');
+ const gzip=gzipSync(original);
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/static.bin.gz'){
+   res.writeHead(200,{'Content-Type':'application/gzip'}).end(gzip);
+  }else if(req.url==='/encoded.bin.gz'){
+   res.writeHead(200,{'Content-Encoding':'gzip'}).end(gzip);
+  }else if(req.url==='/raw.bin'){
+   res.writeHead(200).end(original);
+  }else{
+   res.writeHead(404).end();
+  }
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ try{
+  for(const name of ['static','encoded','raw']){
+   const data=await loadBinaryAsset(`${base}/${name}.bin`);
+   assert.deepEqual(Buffer.from(data),original,name);
+  }
+ }finally{
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+ }
 });
