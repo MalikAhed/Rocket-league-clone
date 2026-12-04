@@ -25,7 +25,10 @@ import {setGameplayPostEffects} from './gameplay-postfx.js';
 export async function createPlay(scene,camera,canvas){
  const sim=new PhysicsSimulation(resolvePhysicsSelection('?physics=experimental&hitbox=octane','fennec'));
  const loader=geometryLoader();
- const [originalCar,ballAsset,ballMaterial,,cameraBoundary]=await Promise.all([loadOriginalFennec(),loader.loadAsync('./assets/original/ball/Ball_DefaultBall00.gltf'),createRecoveredVehicle('Ball'),sim.init(),loadCameraBoundary()]);
+ const [originalCar,ballAsset,ballMaterial,,cameraBoundary,boostEffect,goalEffect]=await Promise.all([
+  loadOriginalFennec(),loader.loadAsync('./assets/original/ball/Ball_DefaultBall00.gltf'),createRecoveredVehicle('Ball'),
+  sim.init(),loadCameraBoundary(),createOriginalBoost(),createGoalExplosion(scene),
+ ]);
  sim.dodgeDeadzone=bindings.dodgeDeadzone;sim.configureCars('fennec',false,0);sim.setUnlimitedBoost(true);
  const unlimited=document.querySelector('#unlimited-boost');unlimited.checked=true;
  unlimited.addEventListener('change',()=>sim.setUnlimitedBoost(unlimited.checked));
@@ -43,9 +46,9 @@ export async function createPlay(scene,camera,canvas){
  pads.name='Instanced boost pickup indicators';pads.frustumCulled=false;root.add(pads);
  const shadowMaterial=new THREE.MeshBasicMaterial({color:0x101811,transparent:true,opacity:.25,depthWrite:false});
  const shadows=[75,95].map(r=>{const s=new THREE.Mesh(new THREE.CircleGeometry(r,24),shadowMaterial);s.rotation.x=-Math.PI/2;root.add(s);return s;});
- const boostEffect=await createOriginalBoost();car.add(boostEffect.object);
- const [vehicleEffects,goalEffect]=await Promise.all([createVehicleEffects(scene,car,camera,sim.carConfigs[0]),createGoalExplosion(scene)]);
- const goalPhysics=await createGoalPhysics(sim),goalPosition=new THREE.Vector3();
+ car.add(boostEffect.object);
+ const [vehicleEffects,goalPhysics]=await Promise.all([createVehicleEffects(scene,car,camera,sim.carConfigs[0]),createGoalPhysics(sim)]);
+ const goalPosition=new THREE.Vector3();
  const settings=setupCameraSettings(()=>{sim.resetView();});
  const clock=new PhysicsClock(sim,{ballOffset:4});
  let keyboard;const hud=document.querySelector('#play-hud');
@@ -54,6 +57,7 @@ export async function createPlay(scene,camera,canvas){
  const readController=createControllerReader();let gamepad=readController();
  let userPaused=false,previewGarage=false,previewAngle=0,opponent=null,opponentBoost=null,opponentEffects=null,opponentShadow=null,api;
  const opponentState=new Float32Array(sim.state.length);
+ let aerial=null,aerialMode=false;
  let active=false,ballCam=settings.ballCam,score=[0,0],goalUntil=0,spin=0,lastThrottle=0;
  const basis=new THREE.Matrix4(),f=new THREE.Vector3(),r=new THREE.Vector3(),u=new THREE.Vector3();
  const view=new Float64Array(32);
@@ -65,7 +69,7 @@ export async function createPlay(scene,camera,canvas){
   onEnd(state){api.setPaused(true);api.onMatchEnd?.(state);},
   onError(message){api.setPaused(true);api.onError?.(message);}
  });
- function reset(){match.resetKickoff();}
+ function reset(){if(aerialMode)aerial.resetPose();else match.resetKickoff();}
  async function loadOpponent(){
   if(opponent)return;
   const model=await loadOriginalFennec(),boost=await createOriginalBoost();model.add(boost.object);
@@ -86,8 +90,8 @@ export async function createPlay(scene,camera,canvas){
  function ballAction(action){if(!active||userPaused||match.mode!=='freeplay')return;keyboard?.clear();goalUntil=0;match.goalTicks=0;ball.visible=true;goalEffect.reset();goalPhysics.reset();vehicleEffects.reset();boostEffect.reset();sim.controlBall(0,action);clock.sync();sync();document.querySelector('#freeplay-status').textContent={takePossession:'Ball placed ahead of the car.',startDribble:'Dribble setup ready.',passBall:'Pass sent toward your car.',launchBall:'Ball launched.'}[action];canvas.focus();}
  for(const button of document.querySelectorAll('[data-ball-action]'))button.onclick=()=>ballAction(button.dataset.ballAction);
  document.querySelector('#freeplay-kickoff').onclick=()=>{reset();canvas.focus();};
- const paused=()=>userPaused||Boolean(document.querySelector('dialog[open]'));
- for(const panel of document.querySelectorAll('dialog'))panel.addEventListener('close',()=>{clock.sync();canvas.focus();});
+ const paused=()=>userPaused||aerialMode||Boolean(document.querySelector('dialog[open]'));
+ for(const panel of document.querySelectorAll('dialog'))panel.addEventListener('close',()=>{clock.sync();if(active&&!userPaused)canvas.focus();});
  keyboard=createKeyboardReader(canvas,{active:()=>active,paused,onAction:action=>{
   if(action==='camera'){if(settings.toggleBallCam)ballCam=!ballCam;}
   else if(action==='reset'){if(match.mode==='freeplay')reset();}
@@ -105,22 +109,40 @@ export async function createPlay(scene,camera,canvas){
  reset();
  const effectChecks=new URLSearchParams(location.search).has('effectsChecks')?(await import('./effect-checks.js')).createEffectChecks(sim,reset):null;
  const cameraChecks=new URLSearchParams(location.search).has('cameraChecks')?(await import('./camera-checks.js')).createCameraChecks(sim):null;
- api={get active(){return active},get boost(){return sim.state[40]},get matchState(){return match.session.state},get celebrating(){return !!goalUntil},reset,
+ api={get active(){return active},get boost(){return sim.state[40]},get matchState(){return match.session.state},get celebrating(){return !!goalUntil},get aerialPauseButton(){return aerialMode?aerial.pauseButton:9},reset,
  setPaint(paint){car.userData.bodyMaterial.userData.setPaint(paint);},
- async start(mode,botId,orangePaint){
+ async start(mode,botId,orangePaint,difficulty){
+  if(mode==='aerial-practice'||mode==='aerial-rhythm'){
+   if(!aerial){
+    const {createAerialTrainer}=await import('./aerial-trainer.js');
+    aerial=await createAerialTrainer(scene,camera,canvas,result=>{
+     api.setPaused(true);
+     api.onAerialEnd?.(result);
+    });
+   }
+   aerial.start(mode,difficulty);
+   aerialMode=true;active=true;userPaused=false;
+   keyboard?.clear();root.visible=false;hud.hidden=true;
+   setCameraVisibility(camera,null);
+   setGameplayPostEffects(vehicleEffects,goalEffect,false);
+   canvas.focus();
+   return;
+  }
+  if(aerialMode){aerial.leave();aerialMode=false;}
   if(mode==='offline')await loadOpponent();
   await match.start(mode,botId);unlimited.checked=mode==='freeplay';score=[0,0];
   if(opponent&&orangePaint)opponent.userData.bodyMaterial.userData.setPaint(orangePaint);
   active=true;userPaused=false;root.visible=true;pads.visible=true;ball.visible=true;shadows.forEach(n=>n.visible=true);
   setGameplayPostEffects(vehicleEffects,goalEffect,true);clock.sync();canvas.focus();sync();
  },
- setPaused(value){userPaused=value;match.setPaused(value);keyboard?.clear();clock.sync();},
+ setPaused(value){userPaused=value;if(aerialMode){aerial.setPaused(value);return;}match.setPaused(value);keyboard?.clear();clock.sync();},
  leave(){match.leave();api.setActive(false);api.preview(false);},
  mapOnly(){root.visible=false;pads.visible=false;car.visible=false;ball.visible=false;shadows.forEach(n=>n.visible=false);},
  preview(garage=false){previewGarage=garage;root.visible=true;car.visible=true;ball.visible=false;pads.visible=false;shadows[1].visible=false;if(opponent)opponent.visible=false;if(opponentShadow)opponentShadow.visible=false;car.position.set(0,17,-2500);car.quaternion.identity();shadows[0].position.set(0,3,-2500);shadows[0].visible=true;api.updatePreview(0);},
  updatePreview(dt){if(active)return;previewAngle+=dt*.08;car.rotation.y=previewGarage?Math.sin(previewAngle)*.18:0;camera.up.set(0,1,0);camera.fov=42;camera.position.set(3.5,1.8,-22.5);camera.lookAt(-1,.4,-24);camera.updateProjectionMatrix();},
- setActive(value){active=value;userPaused=false;setCameraVisibility(camera,null);setGameplayPostEffects(vehicleEffects,goalEffect,value);keyboard?.clear();hud.hidden=!value;if(value){match.paused=false;reset();pads.visible=true;canvas.focus();}else{vehicleEffects.reset();goalEffect.reset();goalPhysics.reset();boostEffect.reset();opponentEffects?.reset();opponentBoost?.reset();}clock.sync();},
+ setActive(value){if(aerialMode){aerial.leave();aerialMode=false;}active=value;userPaused=false;setCameraVisibility(camera,null);setGameplayPostEffects(vehicleEffects,goalEffect,value);keyboard?.clear();hud.hidden=!value;if(value){match.paused=false;reset();pads.visible=true;canvas.focus();}else{vehicleEffects.reset();goalEffect.reset();goalPhysics.reset();boostEffect.reset();opponentEffects?.reset();opponentBoost?.reset();}clock.sync();},
  update(dt){if(!active)return;
+  if(aerialMode){aerial.update();return;}
   if(paused()){keyboard?.clear();clock.sync();return;}
   gamepad=readController();if(controllerStatus.textContent!==gamepad.status)controllerStatus.textContent=gamepad.status;
   if(settings.toggleBallCam){if(gamepad.cameraPressed)ballCam=!ballCam;}else ballCam=gamepad.camera||keyboard.held('camera');

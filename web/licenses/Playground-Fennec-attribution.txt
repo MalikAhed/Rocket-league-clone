@@ -1,0 +1,11 @@
+Fennec - Rocket League Car by Jako (fairlight51)
+https://sketchfab.com/fairlight51
+https://sketchfab.com/3d-models/fennec-rocket-league-car-5b43b50b6eeb4a12a29671df3418f57a
+
+Licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+This is the default Fennec model from https://rl-playground-five.vercel.app/.
+The textures were resized and encoded as WebP; the model binary was gzip-compressed.
+The trainer scales, centers, poses, and relights the model at runtime.
+Rocket League and Fennec remain the property of their respective owners.

@@ -18,9 +18,19 @@ Open http://127.0.0.1:4188/. No npm install, build step, account, CDN, or intern
 
 WASD drives, left mouse jumps, right mouse boosts, Shift powerslides, and Space toggles ball camera; use the in-game controls panel for the complete bindings and controller mapping. Escape pauses. Play → Free Play starts training; Play → Offline Play starts an exhibition.
 
+## Aerial Playground
+
+Open **Play → Aerial Playground** to practice stationary aerial control with RL Playground's default Fennec at Beckwith Park. **Aerial Practice** lets you rotate freely. In **Rhythm Challenge**, match the approaching car's orientation on the beat to score points and build a combo.
+
+Use W/S for pitch, A/D for yaw, Shift with A/D for air roll, Q/E for directional roll, and R to reset the pose. Open **Camera & Controls** during play to adjust the camera, controller bindings, deadzone and sensitivity. The trainer saves its settings on this device.
+
+The [Playground Fennec asset notice](web/licenses/Playground-Fennec-attribution.txt) credits the model and its license.
+
 ## Graphics and performance
 
 Open **Settings** in the top-right corner during the menu or a match. Quality, render scale, scheduling, FPS limit, and the FPS overlay save on this device. **Maximum FPS**, **Balanced**, and **Best detail** apply presets. Set FPS cap to **0** with **Uncapped** scheduling to remove the application limit; the browser, GPU and display still determine achieved performance. Matches pause while the settings dialog is open.
+
+Beckwith Park loads assets and physics concurrently and uses a precomputed reflection cubemap. The Low preset uses the map’s baked lighting and disables the dynamic shadow map.
 
 ## Lightweight package
 

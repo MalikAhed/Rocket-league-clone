@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import {decodeVertexLightmap} from './native-lightmap.js';
+import {loadBinaryAsset} from './binary-assets.js';
 let ready;
 export function componentLighting(){return ready??=(async()=>{
  const [metadata,bytes,mappingBytes]=await Promise.all([
-  fetch('./assets/original/component-lighting.json').then(r=>r.json()),
-  fetch('./assets/original/component-lighting.bin').then(r=>r.arrayBuffer()),
-  fetch('./assets/original/native-vertex-mapping.bin').then(r=>r.arrayBuffer())
+  fetch('./assets/original/component-lighting.json').then(response=>{
+   if(!response.ok)throw new Error('Component lighting: HTTP '+response.status);
+   return response.json();
+  }),
+  loadBinaryAsset('./assets/original/component-lighting.bin'),
+  loadBinaryAsset('./assets/original/native-vertex-mapping.bin')
  ]);
  function attach(mesh,instance){
   const binding=metadata.components[instance.name];if(!binding)return;

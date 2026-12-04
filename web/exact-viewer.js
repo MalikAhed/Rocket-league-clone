@@ -1,5 +1,4 @@
 import {performanceSettings,setupPerformanceSettings} from './performance-settings.js';
-import {tierTextureURL} from './texture-tiers.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { addArena } from './arena.js';
@@ -10,42 +9,33 @@ import {originalGround} from './recovered-ground.js';
 import {addOriginalDaylight} from './original-environment.js';
 import {sourceAssets} from './source-materials.js';
 import {createParkToneMapper} from './park-tonemapping.js';
-import {createGrassCapture} from './grass-capture.js';
 import {updateNetTime} from './recovered-net.js';
 import {setDetailReflection,updateDetailTime} from './recovered-details.js';
 import {createFrameMeter} from './frame-meter.js';
 import {createRenderScheduler} from './render-scheduler.js';
 import {createQualityPresets} from './quality-presets.js';
+import {loadGeometryLODs} from './quality-lod-cache.js';
 import {createGameMenu} from './game-menu.js?v=map-only-1';
 import {optimizeSceneUniforms} from './compact-uniforms.js';
 setupBindings();
 const gameMenu=createGameMenu();
-let originalReflectionReady=tierTextureURL('./assets/original/NativeVehicle__body_grain__Body_Grain_D.png').indexOf('/quality/')<0;
 const canvas=document.querySelector('#scene');
 const viewport=document.querySelector('#viewport');
-const benchmarkMode=new URLSearchParams(location.search).has('benchmarkPresets');
+const params=new URLSearchParams(location.search);
+const benchmarkMode=params.has('benchmarkPresets');
 let benchmarkRunning=false;
 if(benchmarkMode){viewport.style.width='1280px';viewport.style.height='684px';viewport.style.flex='none';viewport.style.minHeight='684px';}
 const status=document.querySelector('#status');
-const readyParts=new Set();
+let sceneReady=false;
 canvas.dataset.loadState='loading';canvas.dataset.shaderErrors='0';
 function loadFailed(error){
  gameMenu.error(error);
  canvas.dataset.loadState='error';status.hidden=false;
  status.textContent=`Unable to finish loading: ${error.message??error}`;console.error(error);
 }
-function partReady(part){
- readyParts.add(part);
- if(!new URLSearchParams(location.search).has('baselineUniforms'))optimizeSceneUniforms(scene);
- if(readyParts.size===3&&canvas.dataset.loadState!=='error'){
-  canvas.dataset.loadState='ready';status.hidden=true;
-  gameMenu.ready();
-  createQualityPresets(scene,ground,canvas,{onTextureQuality:async quality=>{
-   if(quality==='realistic'&&!originalReflectionReady){await (await grassCaptureReady).capture(scene,ground,{force:true});originalReflectionReady=true;}
-  }}).then(async quality=>{
-   if(benchmarkMode){const {benchmarkPresets}=await import('./benchmark-presets.js');benchmarkRunning=true;try{await benchmarkPresets(quality,canvas);}finally{benchmarkRunning=false;viewport.style.width='';viewport.style.height='';viewport.style.flex='';viewport.style.minHeight='';resize();}}
-  }).catch(loadFailed);
- }
+function progress(text){
+ status.textContent=text;
+ gameMenu.progress(text);
 }
 // Geometry is drawn into the HDR target (samples=0). The canvas receives only
 // a full-screen color resolve; canvas MSAA cannot smooth the scene's edges.
@@ -62,14 +52,12 @@ renderer.shadowMap.enabled=false;
 renderer.setClearColor('#9eb7c9');
 const parkToneMapper=createParkToneMapper(renderer);
 const scene=new THREE.Scene();
-const grassCaptureReady=createGrassCapture(renderer);
-const daylight=addOriginalDaylight(scene,renderer).catch(loadFailed);
 const camera=new THREE.PerspectiveCamera(42,1,.1,1000);
 const controls=new OrbitControls(camera,canvas);
 let free=false;let dragging=false;let yaw=0;let pitch=0;const keys=new Set();
 let play,ground;
-const referenceMode=new URLSearchParams(location.search).has('reference');
-const mapOnly=new URLSearchParams(location.search).has('mapOnly');
+const referenceMode=params.has('reference');
+const mapOnly=params.has('mapOnly');
 function referenceView(){
  if(play?.active)playButton.click();
  free=false;keys.clear();controls.enabled=true;controls.enableDamping=false;
@@ -101,36 +89,16 @@ document.querySelector('#reset').addEventListener('click',()=>{
  if(play?.active){play.reset();return;}
  if(free){camera.position.set(0,2.2,30);yaw=0;pitch=0;updateLook();}else reset();
 });
-try {
- ground=await originalGround({reflectionTexture:(await grassCaptureReady).texture});scene.add(ground);
- status.textContent='Loading original arena…';
- const arenaCount=await addArena(scene,renderer);
- status.textContent=`Arena loaded · ${arenaCount} objects`;
- canvas.dataset.source='Park_P.upk: Grass_Base + recovered original field DXBC';
- canvas.dataset.fieldShader=ground.userData.fieldShaderQuality;
- canvas.dataset.triangles=String(ground.geometry.attributes.position.count/3);
- partReady('arena');
-}catch(error){loadFailed(error);}
 const freeButton=document.querySelector('#free');
 const hint=document.querySelector('.hint');
 const playButton=document.querySelector('#play');
 if(mapOnly){
+ document.body.dataset.mapOnly='true';
  playButton.hidden=true;
  document.querySelector('#controls-open').hidden=true;
  document.querySelector('#camera-open').hidden=true;
  document.querySelector('#freeplay-tools').hidden=true;
 }
-addScenery(scene,camera).then(async count=>{
- await daylight;await (await sourceAssets()).whenTexturesReady();
- if(ground&&ground.userData.fieldShaderQuality==='full'){
-  const capture=await grassCaptureReady;await capture.capture(scene,ground);setDetailReflection(capture.texture);canvas.dataset.grassCapture=capture.fidelity.status;
- }
- renderer.shadowMap.needsUpdate=true;document.querySelector('.eyebrow').textContent='DAY · ORIGINAL ASSETS';
- canvas.dataset.sourceInstances=String(scene.children.reduce((sum,node)=>sum+(node.userData.sourceInstanceCount??0),0));
- partReady('scenery');
-}).catch(loadFailed);
-THREE.DefaultLoadingManager.onLoad=()=>{renderer.shadowMap.needsUpdate=true;};
-createPlay(scene,camera,canvas).then(p=>{play=p;play.setActive(false);if(mapOnly)play.mapOnly();else gameMenu.bind(play);controls.enabled=mapOnly||false;playButton.disabled=false;playButton.textContent='Drive Fennec';if(referenceMode)referenceView();else if(new URLSearchParams(location.search).has('effectsChecks')||new URLSearchParams(location.search).has('cameraChecks'))playButton.click();partReady('play');}).catch(e=>{playButton.textContent='Car/physics failed to load';loadFailed(e);});
 document.querySelector('#reference-view').addEventListener('click',referenceView);
 playButton.addEventListener('click',()=>{
  if(!play)return;play.setActive(!play.active);free=false;keys.clear();controls.enabled=!play.active;
@@ -157,6 +125,7 @@ const renderScheduler=createRenderScheduler(renderer,()=>{
  frameMeter.begin();
  const dt=Math.min(clock.getDelta(),.05);
  gameMenu.update();
+ if(!sceneReady)return false;
  updateNetTime(clock.elapsedTime);
  updateDetailTime(clock.elapsedTime);
  if(play?.active){if(!benchmarkRunning)play.update(dt);}
@@ -176,4 +145,99 @@ const renderScheduler=createRenderScheduler(renderer,()=>{
 },loadFailed);
 document.querySelector('#render-scheduling').addEventListener('change',e=>renderScheduler.setMode(e.target.value));
 setupPerformanceSettings(renderScheduler,canvas);
+renderScheduler.setMode('display');
 renderScheduler.start();
+
+async function loadParkReflection(){
+ const faces=['px','nx','py','ny','pz','nz'];
+ const texture=await new THREE.CubeTextureLoader().loadAsync(
+  faces.map(face=>`./assets/original/grass-reflection/${face}.png`)
+ );
+ // These faces preserve the original render target's OpenGL row order.
+ texture.colorSpace=THREE.SRGBColorSpace;
+ texture.generateMipmaps=false;
+ texture.minFilter=THREE.LinearFilter;
+ return texture;
+}
+
+async function initialize(){
+ progress('Loading Beckwith Park…');
+ const liveCapture=params.has('liveGrassCapture');
+ const reflectionReady=liveCapture?null:loadParkReflection().catch(error=>{
+  console.warn('Unable to load precomputed field reflections:',error);
+  return null;
+ });
+ const fieldReady=originalGround().then(field=>{ground=field;scene.add(field);});
+ const arenaReady=addArena(scene);
+ const sceneryReady=addScenery(scene,camera);
+ const daylightReady=addOriginalDaylight(scene,renderer);
+ let gameplayReady=false;
+ const playReady=(mapOnly?Promise.resolve(null):createPlay(scene,camera,canvas)).then(p=>{
+  play=p;
+  gameplayReady=true;
+  if(!p)return;
+  p.setActive(false);
+  gameMenu.bind(p);
+  playButton.disabled=false;
+  playButton.textContent='Drive Fennec';
+ });
+ let preloadedLODs=null;
+ loadGeometryLODs().then(cache=>{preloadedLODs=cache;});
+ const mapReady=Promise.all([fieldReady,arenaReady,sceneryReady,daylightReady]).then(async()=>{
+  progress('Loading arena textures…');
+  await (await sourceAssets()).whenTexturesReady();
+  if(!liveCapture){
+   reflectionReady.then(texture=>{
+    if(!texture)return;
+    ground.userData.setReflectionTexture(texture);
+    setDetailReflection(texture);
+    canvas.dataset.grassCapture='precomputed';
+   });
+  }else{
+   progress('Rendering live field reflections…');
+   const {createGrassCapture}=await import('./grass-capture.js');
+   const capture=await createGrassCapture(renderer);
+   await capture.capture(scene,ground);
+   ground.userData.setReflectionTexture(capture.texture);
+   setDetailReflection(capture.texture);
+   canvas.dataset.grassCapture=capture.fidelity.status;
+  }
+  if(!gameplayReady)progress('Loading cars and physics…');
+ });
+ await Promise.all([mapReady,playReady]);
+ controls.enabled=mapOnly;
+ if(referenceMode)referenceView();
+ if(!params.has('baselineUniforms'))optimizeSceneUniforms(scene);
+ document.querySelector('.eyebrow').textContent='DAY · ORIGINAL ASSETS';
+ canvas.dataset.source='Park_P.upk: Grass_Base + recovered original field DXBC';
+ canvas.dataset.fieldShader=ground.userData.fieldShaderQuality;
+ canvas.dataset.triangles=String(ground.geometry.attributes.position.count/3);
+ canvas.dataset.sourceInstances=String(scene.children.reduce((sum,node)=>sum+(node.userData.sourceInstanceCount??0),0));
+
+ const qualityReady=createQualityPresets(scene,ground,canvas,{preloadedLODs,onTextureQuality:quality=>{
+  const shadows=quality!=='low';
+  if(shadows&&!renderer.shadowMap.enabled)renderer.shadowMap.needsUpdate=true;
+  renderer.shadowMap.enabled=shadows;
+ }});
+ // Apply the chosen preset before the first draw, including its shadow policy.
+ renderer.shadowMap.enabled=canvas.dataset.quality!=='low';
+ renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled;
+ canvas.dataset.loadState='ready';
+ status.hidden=true;
+ sceneReady=true;
+ renderScheduler.setMode(performanceSettings.mode);
+ gameMenu.ready();
+ if(!mapOnly&&(params.has('effectsChecks')||params.has('cameraChecks')))playButton.click();
+
+ const quality=await qualityReady;
+ if(benchmarkMode){
+  const {benchmarkPresets}=await import('./benchmark-presets.js');
+  benchmarkRunning=true;
+  try{await benchmarkPresets(quality,canvas);}
+  finally{
+   benchmarkRunning=false;
+   viewport.style.width='';viewport.style.height='';viewport.style.flex='';viewport.style.minHeight='';resize();
+  }
+ }
+}
+initialize().catch(loadFailed);

@@ -31,7 +31,7 @@ export function lodLimits(mesh){
  return [.008,.025];
 }
 
-export async function createQualityPresets(scene,ground,canvas,{onTextureQuality=async()=>{}}={}){
+export async function createQualityPresets(scene,ground,canvas,{onTextureQuality=async()=>{},preloadedLODs=null}={}){
  const select=document.querySelector('#quality-preset'),description=document.querySelector('#quality-description');
  const requested=new URLSearchParams(location.search).get('quality');
  let saved;try{saved=localStorage.getItem('beckwith.quality');}catch{}
@@ -73,8 +73,22 @@ export async function createQualityPresets(scene,ground,canvas,{onTextureQuality
   description.textContent+=' Loading textures…';
   return setTextureQuality(selected,canvas).then(async applied=>{if(applied&&current===selected){await onTextureQuality(selected);if(current===selected)description.textContent=QUALITY_PRESETS[current].description+(prepared?'':' Preparing geometry presets…');}}).catch(error=>{if(current===selected)description.textContent='Texture loading failed: '+error.message;throw error;});
  }
+ const uncached=meshes.filter(item=>item.full&&item.full.count>=180);
+ let cacheHits=0,worker=null;
+ function applyCachedLODs(cache){
+  if(!cache)return;
+  for(let i=uncached.length-1;i>=0;i--){
+   const item=uncached[i],g=item.mesh.geometry,count=g.attributes.position.count;
+   const cached=cache.get(geometryLODKey(g,item.limits),count);
+   if(!cached)continue;
+   for(const level of ['balanced','low'])if(cached[level].length<item.full.count)item.levels[level]=new THREE.BufferAttribute(count<=65535?new Uint16Array(cached[level]):cached[level],1);
+   uncached.splice(i,1);
+   cacheHits++;
+  }
+ }
+ applyCachedLODs(preloadedLODs);
  select.addEventListener('change',e=>{setQuality(e.target.value).catch(console.error);});select.disabled=false;await setQuality(current,{save:false});
- const cache=await loadGeometryLODs();let cacheHits=0,worker=null;
+ if(!preloadedLODs)applyCachedLODs(await loadGeometryLODs());
  function simplify(data){return new Promise((resolve,reject)=>{
   worker??=new Worker(new URL('./quality-lod-worker.js',import.meta.url),{type:'module'});
   worker.onmessage=e=>e.data.error?reject(new Error(e.data.error)):resolve(e.data);
@@ -83,14 +97,8 @@ export async function createQualityPresets(scene,ground,canvas,{onTextureQuality
  });}
  let processed=0;
  try{
- for(const item of meshes){
+ for(const item of uncached){
   const g=item.mesh.geometry,p=g.attributes.position;
-  if(!item.full||item.full.count<180)continue;
-  const cached=cache?.get(geometryLODKey(g,item.limits),p.count);
-  if(cached){
-   for(const level of ['balanced','low'])if(cached[level].length<item.full.count)item.levels[level]=new THREE.BufferAttribute(p.count<=65535?new Uint16Array(cached[level]):cached[level],1);
-   cacheHits++;continue;
-  }
   // Attribute-aware collapse preserves texture seams, normals and the actual
   // source lightmap coefficients. No new vertex colors or lighting are made.
   const attrs=['normal','uv','sourceLightmapUV','sourceBakedLight0','sourceBakedLight1','sourceColor']

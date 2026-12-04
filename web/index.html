@@ -32,8 +32,19 @@
         </div>
         <div class="menu-panel" data-panel="play" hidden>
           <p class="menu-kicker">PLAY</p><h2 class="menu-title">CHOOSE A MODE</h2>
-          <div class="mode-options"><button data-start="freeplay"><strong>FREE PLAY</strong><span>Training · Unlimited boost</span></button><button data-menu="offline"><strong>OFFLINE PLAY</strong><span>Exhibition · 1v1 against a bot</span></button></div>
+          <div class="mode-options"><button data-start="freeplay"><strong>FREE PLAY</strong><span>Training · Unlimited boost</span></button><button data-menu="offline"><strong>OFFLINE PLAY</strong><span>Exhibition · 1v1 against a bot</span></button><button data-menu="aerial"><strong>AERIAL PLAYGROUND</strong><span>Air-roll practice and a rhythm challenge</span></button></div>
           <button class="menu-back" data-menu="home">BACK</button>
+        </div>
+        <div class="menu-panel" data-panel="aerial" hidden>
+          <h2 class="menu-title">AERIAL PLAYGROUND</h2>
+          <div class="mode-options">
+            <button data-start="aerial-practice"><strong>AERIAL PRACTICE</strong><span>Practice pitch, yaw, and air roll</span></button>
+            <button data-start="aerial-rhythm"><strong>RHYTHM CHALLENGE</strong><span>Match the target car to the beat</span></button>
+          </div>
+          <label class="aerial-difficulty">Difficulty
+            <select id="aerial-difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option><option value="expert">Expert</option></select>
+          </label>
+          <button class="menu-back" data-menu="play">BACK</button>
         </div>
         <div class="menu-panel" data-panel="offline" hidden>
           <p class="menu-kicker">PLAY / OFFLINE</p><h2 class="menu-title">EXHIBITION</h2>
@@ -55,12 +66,30 @@
         </div>
         <div class="menu-panel" data-panel="pause" hidden><p class="menu-kicker">PAUSED</p><h2 class="menu-title">TAKE A BREATHER</h2><nav class="main-navigation" aria-label="Pause menu"><button data-action="resume">RESUME GAME</button><button data-action="restart">RESTART</button><button data-action="leave">MAIN MENU</button></nav></div>
         <div class="menu-panel" data-panel="results" hidden><p class="menu-kicker">MATCH COMPLETE</p><h2 id="match-winner" class="menu-title">BLUE WINS</h2><p id="final-score" class="final-score"></p><button class="menu-primary" data-action="restart">PLAY AGAIN</button><button class="menu-back" data-action="leave">MAIN MENU</button></div>
+        <div class="menu-panel" data-panel="aerial-results" hidden>
+          <h2 class="menu-title">CHALLENGE COMPLETE</h2>
+          <p id="aerial-final-score" class="final-score"></p>
+          <p id="aerial-final-stats"></p>
+          <button class="menu-primary" data-action="restart">PLAY AGAIN</button>
+          <button class="menu-back" data-action="leave-aerial">AERIAL PLAYGROUND</button>
+        </div>
         <div class="menu-panel" data-panel="quit" hidden><p class="menu-kicker">ROCKET SOCCER</p><h2 class="menu-title">GAME CLOSED</h2><button class="menu-primary" data-menu="home">RETURN TO MENU</button></div>
         <p id="menu-message" class="menu-message" role="status" aria-live="polite">Loading arena…</p><div class="menu-bottom"><span id="menu-footer-hint">↑ ↓ SELECT · ENTER CONFIRM · ESC BACK</span><span>BECKWITH PARK</span></div>
       </section>
       <div id="match-scoreboard" hidden aria-label="Match score"><span id="score-blue">0</span><span id="match-clock">5:00</span><span id="score-orange">0</span></div>
       <div id="match-announcement" hidden role="status"></div>
       <div id="boost-gauge" hidden><strong id="boost-number">100</strong><span>BOOST</span></div>
+      <section id="aerial-hud" aria-label="Aerial trainer" hidden>
+        <div class="aerial-readout">
+          <strong data-aerial-feedback></strong>
+          <span data-aerial-counts></span>
+          <progress max="1" value="0" aria-label="Time until the target reaches you"></progress>
+        </div>
+        <div class="aerial-toolbar">
+          <button id="aerial-settings-open" type="button">Camera &amp; Controls</button>
+          <span>WASD · Q/E air roll · Shift + A/D · R reset</span>
+        </div>
+      </section>
       <button id="pause-game" hidden aria-label="Pause game">Ⅱ</button>
       <p id="freeplay-caption" hidden>FREE PLAY</p>
       <div id="quality-control">
@@ -98,6 +127,29 @@
         <p>Fennec: blue paint, original trim, lens covers and OEM wheels. Alpha Boost: Gold Rush.</p><p>Original Rocket League ball with panel textures and illuminated accents.</p>
       <div class="actions"><button id="camera-defaults">Restore imported camera</button><button id="camera-close">Done</button></div></dialog>
   <dialog id="controls-panel"><h2>Controls</h2><p>Your Rocket League controls were imported from the local save. Changing dodge deadzone resets the car when you close this panel.</p><p id="binding-status" role="status"></p><p id="controller-live"></p><div id="binding-rows"></div><label>Controller deadzone <input id="controller-deadzone" type="number" min="0" max=".95" step=".01"></label><p>Shared buttons are allowed. Settings save automatically in this browser. Keyboard controls remain available.</p><div class="actions"><button id="controls-defaults">Restore imported settings</button><button id="controls-close">Done</button></div></dialog>
+  <dialog id="aerial-settings" aria-labelledby="aerial-settings-title">
+    <h2 id="aerial-settings-title">Aerial settings</h2>
+    <fieldset><legend>Camera</legend>
+      <label>View <select name="cameraMode"><option value="orbit">Orbit</option><option value="follow">Follow car</option></select></label>
+      <label>Distance <input name="distance" type="number" min="100" max="400" step="1"></label>
+      <label>Height <input name="height" type="number" min="40" max="200" step="1"></label>
+      <label>Horizontal FOV <input name="fov" type="number" min="60" max="110" step="1"></label>
+      <label>Angle <input name="angle" type="number" min="-45" max="0" step="1"></label>
+    </fieldset>
+    <fieldset><legend>Controls</legend>
+      <p>W/S pitch, A/D yaw, Shift + A/D air roll, Q/E roll left/right, R reset. On a controller, use the left stick to rotate and the right stick to swivel in Follow view.</p>
+      <label>Controller deadzone <input name="deadzone" type="number" min="0" max="0.75" step="0.01"></label>
+      <label>Aerial sensitivity <input name="sensitivity" type="number" min="1" max="10" step="0.01"></label>
+      <label>Air roll <select name="airRoll" data-pad-button></select></label>
+      <label>Air roll left <select name="rollLeft" data-pad-button></select></label>
+      <label>Air roll right <select name="rollRight" data-pad-button></select></label>
+      <label>Pause <select name="pause" data-pad-button></select></label>
+    </fieldset>
+    <label>Music volume <input name="volume" type="range" min="0" max="100" step="1"></label>
+    <form method="dialog" class="actions">
+      <button type="button" data-reset>Restore defaults</button><button>Done</button>
+    </form>
+  </dialog>
   <script type="module" src="./bootstrap.js?v=pages-performance-2"></script>
 </body>
 </html>

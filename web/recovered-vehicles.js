@@ -62,12 +62,22 @@ export async function createRecoveredVehicle(kind){
    vec3 eye=cameraPosition-vehicleWorld;vehicleViewTS=vec3(dot(vt,eye),dot(vb,eye),dot(vn,eye));
    vehicleUV=uv;vehiclePosition=${kind==='Body'?'vec4(0.,0.,0.,-mvPosition.z*100.)':'vec4((vehicleWorld-cameraPosition).xzy*100.,1.)'};`);
   s.fragmentShader=varying+'\n'+parkFogGLSL+'\n'+code+'\n'+s.fragmentShader;
-  s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',`vec3 nativeEmission=recovered${kind}(${args}).rgb;diffuseColor.rgb=sourceDiffuse;`);
+  // The native reflection response nearly erases the team color on the
+  // painted panels in WebGL. The skin and curvature masks distinguish those
+  // panels from glass, carbon fiber, and trim.
+  const paintDiffuse=kind==='Body'?`
+   float panelMask=texture2D(surface_t3,vehicleUV).r*(1.-texture2D(surface_t7,vehicleUV).g);
+   vec3 panelPaint=surfaceCB[59].rgb*texture2D(surface_t2,vehicleUV).rgb;
+   diffuseColor.rgb=mix(sourceDiffuse,panelPaint,panelMask*.88);`:'diffuseColor.rgb=sourceDiffuse;';
+  s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',`vec3 nativeEmission=recovered${kind}(${args}).rgb;${paintDiffuse}`);
   s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>','normal=normalize(mat3(viewMatrix)*sourceWorldNormal.xzy);');
-  s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=nativeEmission;');
+  // The captured paint shader's lighting registers omit the runtime vehicle
+  // fill. Reintroduce diffuse skylight before the park's HDR resolve.
+  const vehicleFill=kind==='Body'?' + diffuseColor.rgb * 0.65':kind==='Chassis'?' + diffuseColor.rgb * 0.25':'';
+  s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>',`totalEmissiveRadiance+=nativeEmission${vehicleFill};`);
   s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>','outgoingLight=applyParkHeightFog(outgoingLight);\n#include <opaque_fragment>');
  };
- result.customProgramCacheKey=()=> 'native-vehicle-surface-'+kind+'-v1';
+ result.customProgramCacheKey=()=> 'native-vehicle-surface-'+kind+'-v2';
  const point=new THREE.Vector3(),direction=new THREE.Vector3();
  result.onBeforeRender=(renderer,scene,camera)=>{
   point.setFromMatrixPosition(camera.matrixWorld);cb[26].set(point.x*100,point.z*100,point.y*100,0);cb[27].copy(cb[26]);

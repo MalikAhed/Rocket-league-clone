@@ -1,3 +1,5 @@
+import { loadBinaryAsset } from './binary-assets.js';
+
 // Content fingerprint includes source UVs, normals and baked lighting as well
 // as topology. A changed export cannot accidentally reuse an old LOD.
 export function geometryLODKey(geometry,limits){
@@ -12,13 +14,13 @@ export function geometryLODKey(geometry,limits){
  return (hash>>>0).toString(16)+'-'+limits.join('-');
 }
 
-export async function loadGeometryLODs(){
+let ready;
+export function loadGeometryLODs(){
+ return ready??=(async()=>{
  try{
-  const compressed=typeof DecompressionStream!=='undefined';
-  const [metaResponse,dataResponse]=await Promise.all([fetch('./assets/quality/lods.json'),fetch('./assets/quality/lods.bin'+(compressed?'.gz':''))]);
-  if(!metaResponse.ok||!dataResponse.ok)return null;
-  const [metadata,bytes]=await Promise.all([metaResponse.json(),dataResponse.arrayBuffer()]);
-  const buffer=compressed?await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():bytes;
+  const [response,buffer]=await Promise.all([fetch('./assets/quality/lods.json',{priority:'low'}),loadBinaryAsset('./assets/quality/lods.bin',{priority:'low'})]);
+  if(!response.ok)return null;
+  const metadata=await response.json();
   return {get(key,vertexCount){
    const entry=metadata[key];if(!entry)return null;
    const result={};
@@ -31,4 +33,5 @@ export async function loadGeometryLODs(){
    return result;
   }};
  }catch{return null;}
+ })();
 }
